@@ -112,3 +112,24 @@ def test_resolve_source_detects_filename_in_question():
     with patch("app.generation.qa_chain.get_all_sources", return_value=["data/raw/iot 6.pdf"]):
         assert resolve_source(MagicMock(), "What is in iot 6.pdf?") == "data/raw/iot 6.pdf"
         assert resolve_source(MagicMock(), "What is the title?") is None
+
+
+def test_resolve_source_prefers_longest_match():
+    sources = ["data/raw/iot 6.pdf", "data/raw/iot 61.pdf"]
+    with patch("app.generation.qa_chain.get_all_sources", return_value=sources):
+        assert resolve_source(MagicMock(), "Summarize iot 61.pdf") == "data/raw/iot 61.pdf"
+
+
+def test_cited_sources_accepts_pageless_marker_for_paged_doc():
+    docs = [
+        Document(page_content="", metadata={"source": "a.pdf", "page": 3}),
+        Document(page_content="", metadata={"source": "b.txt", "page": None}),
+    ]
+    assert cited_sources("X [a.pdf] and Y [b.txt]", docs) == [("a.pdf", 3), ("b.txt", None)]
+
+
+def test_partial_answer_mentioning_missing_info_keeps_sources():
+    from app.generation.qa_chain import is_insufficient
+    assert is_insufficient("I don't have enough information in the provided documents.")
+    assert is_insufficient("I don\u2019t have enough information in the provided documents.")
+    assert not is_insufficient("Paris [a.txt]. I don't have enough information about its height.")
