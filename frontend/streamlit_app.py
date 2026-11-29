@@ -27,16 +27,18 @@ try:
     res = requests.get(f"{API_URL}/documents", timeout=10)
     if res.status_code == 200:
         documents = res.json().get("documents", [])
-except requests.ConnectionError:
-    pass
+except requests.RequestException:
+    st.sidebar.warning("Could not reach the backend API.")
 
+ALL_DOCUMENTS = "All documents"
 if documents:
-    selected_sources = st.sidebar.multiselect(
-        "Filter by document (empty = all)", options=documents
+    choice = st.sidebar.selectbox(
+        "Filter by document", options=[ALL_DOCUMENTS] + documents
     )
+    selected_source = None if choice == ALL_DOCUMENTS else choice
 else:
     st.sidebar.info("No documents ingested yet. Upload a file above.")
-    selected_sources = []
+    selected_source = None
 
 
 def stream_response(question, source, k):
@@ -71,7 +73,7 @@ if question and st.button("Ask"):
         answer_text = ""
         sources = []
 
-        for event in stream_response(question, selected_sources[0] if selected_sources else None, detail):
+        for event in stream_response(question, selected_source, detail):
             etype = event.get("type")
             if etype == "chunk":
                 answer_text += event.get("content", "")
@@ -88,4 +90,5 @@ if question and st.button("Ask"):
         if sources:
             with st.expander("Sources"):
                 for src in sources:
-                    st.write(f"- {src[0]} (page {src[1]})")
+                    name, page = src[0], src[1]
+                    st.write(f"- {name} (page {page})" if page is not None else f"- {name}")

@@ -3,12 +3,20 @@ import re
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+
+
 def _markdown_sections(text: str) -> list:
     sections = []
     heading = ""
     buffer = []
+    in_fence = False
     for line in text.splitlines():
-        if re.match(r"^\s{0,3}#{1,6}\s+\S", line):
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+        # Lines starting with "#" inside fenced code (e.g. shell comments) are not headings.
+        if not in_fence and _HEADING_RE.match(line):
             if buffer:
                 sections.append((heading, "\n".join(buffer)))
                 buffer = []
@@ -35,16 +43,19 @@ def chunk_documents(pages: list[dict], chunk_size: int = 500, chunk_overlap: int
             sections = [("", content)]
 
         for heading, section in sections:
-            prefix = f"{heading}\n" if heading else ""
             for chunk_text in splitter.split_text(section):
                 text = chunk_text.strip()
                 if not text:
                     continue
+                # The first chunk of a section already starts with its heading line;
+                # only prepend it to the following chunks so it isn't duplicated.
+                if heading and not text.startswith(heading):
+                    text = f"{heading}\n{text}"
                 metadata = dict(page["metadata"])
                 if heading:
                     metadata["heading"] = heading.lstrip("#").strip()
                 chunks.append({
-                    "content": prefix + text,
+                    "content": text,
                     "metadata": metadata
                 })
     return chunks
