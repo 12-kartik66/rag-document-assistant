@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from fastapi import APIRouter, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from app.ingestion.loader import load_document
 from app.ingestion.chunker import chunk_documents
 from app.retrieval.vectorstore import (
@@ -45,31 +46,38 @@ async def upload(file: UploadFile):
     file_path.write_bytes(await file.read())
 
     try:
-        pages = load_document(str(file_path))
+        pages = await run_in_threadpool(load_document, str(file_path))
     except ValueError as e:
         file_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(e))
 
     chunks = chunk_documents(pages)
+    if not chunks:
+        # e.g. a scanned PDF with no extractable text; don't wipe an existing index for it.
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="No extractable text found in document")
+
+    await run_in_threadpool(_reindex, file_path.as_posix(), chunks)
+    return {"status": "success", "filename": filename, "chunks_added": len(chunks)}
+
+
+def _reindex(source: str, chunks: list[dict]):
     vs = get_vs()
-    source = file_path.as_posix()
     for candidate in {source, str(Path(source))}:
         vs.delete(where={"source": candidate})
     add_chunks(vs, chunks)
     clear_source_cache(vs)
     clear_retrieval_caches()
 
-    return {"status": "success", "filename": filename, "chunks_added": len(chunks)}
-
 
 @router.get("/documents")
-async def list_documents():
+def list_documents():
     vs = get_vs()
     return {"documents": get_all_sources(vs)}
 
 
 @router.post("/ask")
-async def ask(question: str, source: str = None, k: int = None):
+def ask(question: str, source: str = None, k: int = None):
     if not question or not question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
@@ -82,10 +90,12 @@ async def ask_stream(question: str, source: str = None, k: int = None):
     if not question or not question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
-    vs = get_vs()
+    vs = await run_in_threadpool(get_vs)
     normalized_k = normalize_k(k)
 
-    async def event_generator():
+    # Sync generator: StreamingResponse iterates it in a threadpool, so the blocking
+    # retrieval/LLM calls don't stall the event loop for other requests.
+    def event_generator():
         try:
             sources = []
             answer_text = ""

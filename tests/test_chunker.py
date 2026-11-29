@@ -36,3 +36,16 @@ def test_chunk_documents_empty():
     pages = [{"content": "", "metadata": {"source": "empty.txt", "page": None}}]
     chunks = chunk_documents(pages)
     assert len(chunks) == 0
+
+
+def test_markdown_heading_not_duplicated_in_first_chunk():
+    pages = [{"content": "# Intro\nShort body.", "metadata": {"source": "a.md", "page": None}}]
+    chunks = chunk_documents(pages)
+    assert chunks[0]["content"].count("# Intro") == 1
+
+
+def test_markdown_code_fence_comments_are_not_headings():
+    text = "# Setup\n```bash\n# install deps\npip install x\n```\nDone."
+    pages = [{"content": text, "metadata": {"source": "a.md", "page": None}}]
+    chunks = chunk_documents(pages)
+    assert {c["metadata"]["heading"] for c in chunks} == {"Setup"}

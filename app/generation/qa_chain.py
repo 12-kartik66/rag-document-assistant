@@ -253,11 +253,17 @@ def cited_sources(answer: str, docs: list) -> list:
         source = str(metadata.get("source") or "")
         name = Path(source).name.lower()
         page = metadata.get("page")
-        if (name, page) in markers:
+        # Also accept a page-less citation like [doc.pdf] for a paged chunk.
+        if (name, page) in markers or (name, None) in markers:
             cited.append((source, page))
     if not cited:
         cited = [(d.metadata.get("source"), d.metadata.get("page")) for d in docs]
     return list(dict.fromkeys(cited))
+
+
+def is_insufficient(answer: str) -> bool:
+    text = (answer or "").strip().strip('"').replace("’", "'").lower()
+    return text.startswith(INSUFFICIENT_ANSWER.lower().rstrip("."))
 
 
 def answer_from_docs(docs: list, question: str) -> dict:
@@ -268,7 +274,7 @@ def answer_from_docs(docs: list, question: str) -> dict:
     prompt = PROMPT_TEMPLATE.format(context=context, question=question)
     answer = _repair_citations(get_llm().invoke(prompt).content, used_docs)
 
-    if "don't have enough information" in (answer or "").lower():
+    if is_insufficient(answer):
         return {"answer": answer, "sources": []}
     return {"answer": answer, "sources": cited_sources(answer, used_docs)}
 
@@ -284,13 +290,22 @@ def resolve_source(vectorstore, question: str, source: str = None) -> str | None
     if source:
         return source
     lowered = question.lower()
+    best, best_len = None, 0
     for candidate in get_all_sources(vectorstore, use_cache=True):
         path = Path(candidate)
+        name = path.name.lower()
         stem = path.stem.lower()
         distinctive_stem = any(ch.isdigit() or ch in " _-" for ch in stem)
-        if path.name.lower() in lowered or (distinctive_stem and stem in lowered):
-            return candidate
-    return None
+        if name in lowered:
+            match_len = len(name)
+        elif distinctive_stem and stem in lowered:
+            match_len = len(stem)
+        else:
+            continue
+        # Prefer the longest match so "iot 61.pdf" isn't resolved to "iot 6.pdf".
+        if match_len > best_len:
+            best, best_len = candidate, match_len
+    return best
 
 
 def retrieve_docs(vectorstore, question: str, k: int = None, use_reranker: bool = True, source: str = None) -> list:
@@ -334,5 +349,5 @@ def stream_answer(vectorstore, question: str, k: int = None, use_reranker: bool 
         yield content, None
 
     answer = "".join(answer_parts)
-    sources = [] if "don't have enough information" in answer.lower() else cited_sources(answer, used_docs)
+    sources = [] if is_insufficient(answer) else cited_sources(answer, used_docs)
     yield "", sources
