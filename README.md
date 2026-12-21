@@ -89,6 +89,15 @@ docker compose up --build
 - Backend: `http://localhost:8000`
 - Frontend: `http://localhost:8501`
 
+## Deploying to Streamlit Community Cloud
+
+`deploy/streamlit_cloud.py` runs the same retrieval pipeline in a single process, without the FastAPI server. Each visitor gets a private in-memory index that is deleted after the session.
+
+1. On [share.streamlit.io](https://share.streamlit.io), create an app from this repo with `deploy/streamlit_cloud.py` as the main file.
+2. In **Advanced settings**, choose Python 3.12 and add the secret `GROQ_API_KEY = "your-key"`.
+
+To run it locally: `streamlit run deploy/streamlit_cloud.py`
+
 ## Running Evaluation (RAGAS)
 
 ```bash
