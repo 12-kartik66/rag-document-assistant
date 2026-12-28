@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 from app.config import Settings
-from app.generation.llm import LLMError
-from app.ingestion.loader import SUPPORTED, DocumentError, extension
+from app.generation import LLMError
+from app.ingestion import SUPPORTED, DocumentError, extension
 from app.pipeline import RagPipeline, build_pipeline, load_models
 
 

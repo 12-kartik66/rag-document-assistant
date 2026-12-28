@@ -8,8 +8,7 @@ import pytest
 
 from app.config import Settings
 from app.pipeline import RagPipeline
-from app.retrieval.keyword import tokenize
-from app.retrieval.store import DocumentStore, chroma_client
+from app.retrieval import DocumentStore, chroma_client, tokenize
 
 
 class FakeEmbedder:

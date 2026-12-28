@@ -1,10 +1,24 @@
+import json
+import uuid
+from pathlib import Path
+
 import pytest
 from conftest import FakeEmbedder, FakeReranker
 
+from app.config import Settings
 from app.models import Chunk
-from app.retrieval.keyword import KeywordIndex
-from app.retrieval.retriever import Retriever, named_documents
-from app.retrieval.store import DocumentStore, chroma_client, reciprocal_rank_fusion
+from app.pipeline import RagPipeline, load_models
+from app.retrieval import (
+    DocumentStore,
+    KeywordIndex,
+    Retriever,
+    chroma_client,
+    named_documents,
+    reciprocal_rank_fusion,
+)
+from eval.evaluate import retrieval_results
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def chunks(source, *texts):
@@ -121,3 +135,16 @@ def test_questions_about_the_document_include_its_opening(store):
 def test_named_documents(question, expected):
     names = ["iot 6.pdf", "iot 61.pdf", "report.pdf", "old report.pdf"]
     assert named_documents(question, names) == expected
+
+
+@pytest.mark.models
+def test_real_models_find_the_right_passage_for_every_sample_question():
+    settings = Settings()
+    embedder, reranker = load_models(settings)
+    store = DocumentStore(chroma_client(None), embedder, f"test-{uuid.uuid4().hex}")
+    pipeline = RagPipeline(settings, store, reranker, llm=None)
+    sample = ROOT / "deploy" / "sample_document.md"
+    pipeline.ingest(sample.name, sample.read_bytes())
+    questions = json.loads((ROOT / "eval" / "test_questions.json").read_text(encoding="utf-8"))
+    results = retrieval_results(pipeline, questions, k=3)
+    assert [r["question"] for r in results if r["rank"] is None] == []

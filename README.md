@@ -34,7 +34,7 @@ python -m venv venv
 venv\Scripts\activate             # Windows
 source venv/bin/activate          # Mac/Linux
 
-pip install -r requirements.txt -r frontend/requirements.txt
+pip install -r requirements.txt
 
 copy .env.example .env            # Windows
 cp .env.example .env              # Mac/Linux
@@ -88,7 +88,6 @@ After changing `CHUNK_SIZE` or `CHUNK_OVERLAP`, ingest your documents again. A d
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
 pytest                      # everything
 pytest -m "not models"      # skip the slow test that loads the real models
 ```
@@ -98,7 +97,7 @@ pytest -m "not models"      # skip the slow test that loads the real models
 ```bash
 python -m eval.evaluate                 # is the right passage retrieved? (local)
 
-pip install -r eval/requirements.txt
+pip install "ragas>=0.4.4,<0.5" datasets langchain-groq langchain-huggingface
 python -m eval.evaluate --ragas         # also grades the answers, using the Groq API
 ```
 

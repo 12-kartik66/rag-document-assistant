@@ -12,8 +12,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.config import Settings
-from app.generation.llm import LLMError
-from app.ingestion.loader import DocumentError
+from app.generation import LLMError
+from app.ingestion import DocumentError
 from app.models import Answer
 from app.pipeline import MAX_K, RagPipeline, build_pipeline, load_models
 

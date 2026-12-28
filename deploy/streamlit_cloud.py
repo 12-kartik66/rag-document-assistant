@@ -17,11 +17,11 @@ if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
 from app.config import Settings  # noqa: E402
-from app.generation.llm import GroqLLM, LLMError  # noqa: E402
-from app.ingestion.loader import DocumentError  # noqa: E402
+from app.generation import GroqLLM, LLMError  # noqa: E402
+from app.ingestion import DocumentError  # noqa: E402
 from app.models import Answer  # noqa: E402
 from app.pipeline import RagPipeline, load_models  # noqa: E402
-from app.retrieval.store import DocumentStore, chroma_client  # noqa: E402
+from app.retrieval import DocumentStore, chroma_client  # noqa: E402
 from frontend.ui import TITLE, BackendError, render  # noqa: E402
 
 SAMPLE = HERE / "sample_document.md"

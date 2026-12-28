@@ -15,9 +15,9 @@ import uuid
 from pathlib import Path
 
 from app.config import Settings
-from app.generation.llm import GroqLLM
+from app.generation import GroqLLM
 from app.pipeline import RagPipeline, load_models
-from app.retrieval.store import DocumentStore, chroma_client
+from app.retrieval import DocumentStore, chroma_client
 
 HERE = Path(__file__).resolve().parent
 SAMPLE = HERE.parent / "deploy" / "sample_document.md"
@@ -84,7 +84,7 @@ def ragas_scores(pipeline, settings, questions, results, k) -> dict:
         from ragas.metrics import Faithfulness, LLMContextRecall, ResponseRelevancy
         from ragas.run_config import RunConfig
     except ImportError as e:
-        sys.exit(f"Missing dependency: {e}. Run: pip install -r eval/requirements.txt")
+        sys.exit(f"{e}. See Evaluation in README.md for the packages that --ragas needs.")
 
     rows = []
     for item, result in zip(questions, results):

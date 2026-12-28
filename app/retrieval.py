@@ -1,14 +1,107 @@
-"""Chunk storage in ChromaDB, with vector and keyword search over it."""
+"""Find the passages that answer a question: hybrid search over ChromaDB, then re-ranking."""
 
+import math
+import re
 import threading
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
+from pathlib import PurePath
+from typing import Protocol
 
 import chromadb
 
 from app.models import Chunk
-from app.retrieval.keyword import KeywordIndex
-from app.retrieval.models import Embedder
+
+# Local models. Each is loaded on first use, because importing sentence_transformers
+# alone can take 20 seconds.
+
+class Embedder(Protocol):
+    name: str
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
+class Reranker(Protocol):
+    def score(self, question: str, texts: list[str]) -> list[float]: ...
+
+
+class _LazyModel:
+    def __init__(self, name: str):
+        self.name = name
+        self._model = None
+        self._lock = threading.Lock()
+
+    def _create(self):
+        raise NotImplementedError
+
+    def load(self):
+        with self._lock:  # concurrent first requests must not load it twice
+            if self._model is None:
+                self._model = self._create()
+        return self._model
+
+
+class SentenceEmbedder(_LazyModel):
+    def _create(self):
+        from sentence_transformers import SentenceTransformer
+
+        return SentenceTransformer(self.name)
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = self.load().encode(texts, normalize_embeddings=True, show_progress_bar=False)
+        return vectors.tolist()
+
+
+class CrossEncoderReranker(_LazyModel):
+    def _create(self):
+        from sentence_transformers import CrossEncoder
+
+        return CrossEncoder(self.name)
+
+    def score(self, question: str, texts: list[str]) -> list[float]:
+        pairs = [(question, text) for text in texts]
+        return self.load().predict(pairs, batch_size=16, show_progress_bar=False).tolist()
+
+
+# BM25 keyword search. It finds exact terms (names, codes, commands) that embedding
+# search tends to miss.
+
+_WORD = re.compile(r"\w+")
+_K1 = 1.5
+_B = 0.75
+
+
+def tokenize(text: str) -> list[str]:
+    return _WORD.findall(text.lower())
+
+
+class KeywordIndex:
+    def __init__(self, texts: list[str]):
+        self._postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        self._lengths = []
+        for i, text in enumerate(texts):
+            words = tokenize(text)
+            self._lengths.append(len(words))
+            for word, count in Counter(words).items():
+                self._postings[word].append((i, count))
+        self._average = (sum(self._lengths) / len(texts) if texts else 0) or 1
+
+    def search(self, query: str, k: int, allowed: set[int] | None = None) -> list[int]:
+        """Return the positions of the best matching texts, best first."""
+        scores: dict[int, float] = defaultdict(float)
+        total = len(self._lengths)
+        for word in set(tokenize(query)):
+            matches = self._postings.get(word, [])
+            idf = math.log(1 + (total - len(matches) + 0.5) / (len(matches) + 0.5))
+            for i, count in matches:
+                if allowed is not None and i not in allowed:
+                    continue
+                norm = _K1 * (1 - _B + _B * self._lengths[i] / self._average)
+                scores[i] += idf * count * (_K1 + 1) / (count + norm)
+        return sorted(scores, key=lambda i: (-scores[i], i))[:k]
+
+
+# Chunk storage, with vector and keyword search over it
 
 COLLECTION = "rag_documents"
 
@@ -164,3 +257,58 @@ def _to_chunk(text: str, metadata: dict) -> Chunk:
         heading=metadata["heading"],
         position=metadata["position"],
     )
+
+
+# Choosing the passages the LLM sees: search widely, then re-rank precisely
+
+# Questions about a document as a whole. The answer is usually on the first page, which
+# rarely contains words such as "author" and so ranks poorly.
+_ABOUT_DOCUMENT = re.compile(
+    r"\b(authors?|titled?|who wrote|written by|published?|publication|journal|summar\w+|overview"
+    r"|(document|paper|report|file|pdf) about)\b",
+    re.IGNORECASE,
+)
+
+
+class Retriever:
+    def __init__(self, store: DocumentStore, reranker: Reranker, fetch_multiplier: int = 3):
+        self._store = store
+        self._reranker = reranker
+        self._fetch_multiplier = fetch_multiplier
+
+    def retrieve(self, question: str, k: int, sources: list[str] | None = None) -> list[Chunk]:
+        sources = sources or named_documents(question, list(self._store.documents()))
+        candidates = self._store.search(question, k * self._fetch_multiplier, sources)
+        if not candidates:
+            return []
+
+        scores = self._reranker.score(question, [chunk.content for chunk in candidates])
+        order = sorted(range(len(candidates)), key=lambda i: -scores[i])
+        best = [candidates[i] for i in order[:k]]
+
+        if _ABOUT_DOCUMENT.search(question):
+            opening = self._store.opening_chunk(best[0].source)
+            if opening:
+                best = [opening] + [chunk for chunk in best if chunk != opening][: k - 1]
+        return best
+
+
+def named_documents(question: str, names: list[str]) -> list[str]:
+    """Return the documents that the question mentions by file name.
+
+    The name without its extension counts only if it has a digit or underscore
+    ("iot 6", "exp_4"); otherwise "report.pdf" would capture every use of "report".
+    """
+    found: dict[str, str] = {}
+    for name in names:
+        stem = PurePath(name).stem
+        for candidate in (name, stem if re.search(r"[\d_]", stem) else None):
+            if candidate and re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", question, re.I):
+                found[name] = candidate.lower()
+                break
+    # "final notes.pdf" also contains "notes.pdf"; keep the longer name.
+    return [
+        name
+        for name, match in found.items()
+        if not any(match != other and match in other for other in found.values())
+    ]

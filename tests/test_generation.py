@@ -5,9 +5,10 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.generation.llm import GroqLLM, LLMError
-from app.generation.prompt import (
+from app.generation import (
     INSUFFICIENT,
+    GroqLLM,
+    LLMError,
     build_messages,
     cited_sources,
     fit_context,

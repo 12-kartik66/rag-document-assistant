@@ -5,8 +5,13 @@ import pytest
 from conftest import make_pdf
 from pypdf import PdfReader, PdfWriter
 
-from app.ingestion.chunker import chunk_pages, markdown_sections, split_text
-from app.ingestion.loader import DocumentError, load_document
+from app.ingestion import (
+    DocumentError,
+    chunk_pages,
+    load_document,
+    markdown_sections,
+    split_text,
+)
 from app.models import Page
 
 

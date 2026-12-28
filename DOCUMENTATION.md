@@ -9,14 +9,9 @@ How the assistant is built, and why. For setup and usage, see the [README](READM
 | `app/pipeline.py` | `RagPipeline`: ingest, retrieve, ask, stream. Everything else goes through it |
 | `app/models.py` | The data types passed between stages: `Page`, `Chunk`, `Source`, `Answer` |
 | `app/config.py` | `Settings`, read from the environment |
-| `app/ingestion/loader.py` | File bytes to clean text, one `Page` per PDF page |
-| `app/ingestion/chunker.py` | Pages to overlapping chunks |
-| `app/retrieval/models.py` | The embedding and re-ranking models, loaded on first use |
-| `app/retrieval/keyword.py` | BM25 index |
-| `app/retrieval/store.py` | ChromaDB storage and hybrid search |
-| `app/retrieval/retriever.py` | Candidate search, re-ranking and document detection |
-| `app/generation/prompt.py` | Prompt, context limit and citations |
-| `app/generation/llm.py` | Groq streaming and error messages |
+| `app/ingestion.py` | File bytes to clean text, then to overlapping chunks |
+| `app/retrieval.py` | The local models, BM25 index, ChromaDB store and re-ranking |
+| `app/generation.py` | Prompt, context limit, citations and Groq streaming |
 | `app/main.py`, `app/cli.py` | REST API and command line |
 | `frontend/ui.py` | The web interface, shared by both apps below |
 | `frontend/streamlit_app.py` | Connects the interface to the REST API |

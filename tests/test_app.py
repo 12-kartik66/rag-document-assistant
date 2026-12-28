@@ -8,8 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.config import Settings
-from app.generation.llm import LLMError
-from app.generation.prompt import INSUFFICIENT
+from app.generation import INSUFFICIENT, LLMError
 from app.main import create_app
 
 
