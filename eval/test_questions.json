@@ -1,18 +1,42 @@
 [
   {
-    "question": "What is the aim of Experiment 4 and which command-line tool does it use?",
-    "ground_truth": "The aim is to explore the system's energy consumption and power management features using the Windows command-line tool PowerCfg, by building an automated Python diagnostic suite."
+    "question": "How large are the chunks and how much do they overlap?",
+    "expected": "120 character overlap",
+    "ground_truth": "Chunks are up to 800 characters long with a 120 character overlap."
   },
   {
-    "question": "Where is the Eiffel Tower located, when was it built, and how tall is it?",
-    "ground_truth": "The Eiffel Tower is located in Paris, France, was built in 1889, and stands 330 meters tall."
+    "question": "Which model turns text into vectors, and how long is each vector?",
+    "expected": "vector of 384 numbers",
+    "ground_truth": "The all-MiniLM-L6-v2 embedding model produces vectors of 384 numbers."
   },
   {
-    "question": "What is the title of the IoT research paper in iot 6.pdf?",
-    "ground_truth": "The paper is titled Context-Aware Proactive 5G Load Balancing and Optimization for Urban Areas."
+    "question": "Why does the assistant use keyword search as well as vector search?",
+    "expected": "exact terms such as names",
+    "ground_truth": "BM25 keyword search finds exact terms such as names, codes and commands, while vector search finds passages with a similar meaning."
   },
   {
-    "question": "Who are the authors of the IoT research paper in iot 6.pdf?",
-    "ground_truth": "The authors are Bo Ma, Bowei Yang, Yunpeng Zhu, and Jie Zhang."
+    "question": "Why isn't the cross-encoder run on every chunk?",
+    "expected": "too slow to run on every chunk",
+    "ground_truth": "It is more accurate than search but too slow to run on every chunk, so it only scores the candidates."
+  },
+  {
+    "question": "How are the two search result lists combined?",
+    "expected": "Reciprocal rank fusion",
+    "ground_truth": "Reciprocal rank fusion merges the lists by position, because their scores cannot be compared directly."
+  },
+  {
+    "question": "What happens if I upload a file with a name that already exists?",
+    "expected": "replaces the earlier version",
+    "ground_truth": "The new file replaces the earlier version."
+  },
+  {
+    "question": "Can I use a scanned PDF?",
+    "expected": "optical character recognition",
+    "ground_truth": "No. Scanned PDFs do not work because the assistant has no optical character recognition."
+  },
+  {
+    "question": "How much context is sent to the language model?",
+    "expected": "18,000 characters",
+    "ground_truth": "At most 18,000 characters of context are sent with each question."
   }
 ]

@@ -1,18 +1,50 @@
+"""Settings, read from the environment (and .env) when from_env() is called."""
+
 import os
+from dataclasses import dataclass, fields
+
 from dotenv import load_dotenv
 
-load_dotenv()
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-CHROMA_PERSIST_DIR = os.getenv("CHROMA_PERSIST_DIR", "./data/chroma_db")
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
-RERANKER_MODEL = os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
-LLM_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
-EVAL_MODEL = os.getenv("EVAL_MODEL", "openai/gpt-oss-20b")
-RETRIEVAL_K = int(os.getenv("RETRIEVAL_K", "8"))
-LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))
-LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "60"))
-LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
-RERANK_BATCH_SIZE = int(os.getenv("RERANK_BATCH_SIZE", "16"))
-RETRIEVAL_FETCH_MULTIPLIER = int(os.getenv("RETRIEVAL_FETCH_MULTIPLIER", "3"))
-MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "12000"))
+@dataclass(frozen=True)
+class Settings:
+    groq_api_key: str = ""
+    llm_model: str = "openai/gpt-oss-120b"
+    eval_model: str = "openai/gpt-oss-20b"
+    llm_temperature: float = 0.0
+    llm_timeout: int = 60
+    llm_max_retries: int = 2
+
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    chroma_persist_dir: str = "./data/chroma_db"
+
+    chunk_size: int = 800
+    chunk_overlap: int = 120
+    retrieval_k: int = 8
+    retrieval_fetch_multiplier: int = 3
+    max_context_chars: int = 18000
+
+    max_upload_mb: int = 50
+    max_chunks_per_document: int = 10000
+
+    def __post_init__(self):
+        if not 0 <= self.chunk_overlap < self.chunk_size // 2:
+            raise ValueError("CHUNK_OVERLAP must be at least 0 and less than half of CHUNK_SIZE")
+
+    @classmethod
+    def from_env(cls, **overrides) -> "Settings":
+        """Each field is read from the variable with the same name in upper case."""
+        load_dotenv()
+        values = {}
+        for field in fields(cls):
+            raw = os.getenv(field.name.upper(), "").strip()
+            if not raw:
+                continue
+            try:
+                values[field.name] = field.type(raw)
+            except ValueError:
+                raise ValueError(
+                    f"{field.name.upper()} must be a {field.type.__name__}, got {raw!r}"
+                ) from None
+        return cls(**{**values, **overrides})

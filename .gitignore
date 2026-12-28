@@ -18,3 +18,5 @@ build/
 .coverage
 htmlcov/
 *.log
+
+eval/results.json

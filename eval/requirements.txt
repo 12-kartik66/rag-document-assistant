@@ -1,5 +1,5 @@
+# Only needed for: python -m eval.evaluate --ragas
 ragas>=0.4.4,<0.5
 datasets>=2.18.0
-langchain-groq>=0.0.1
-langchain-huggingface>=0.0.3
-sentence-transformers>=2.2.2
+langchain-groq>=1.1
+langchain-huggingface>=1.2

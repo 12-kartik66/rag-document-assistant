@@ -1,61 +1,85 @@
+"""Split pages into overlapping chunks that keep their page and section heading."""
+
 import re
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from app.ingestion.loader import MARKDOWN, extension
+from app.models import Chunk, Page
+
+_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_BREAKS = ("\n\n", "\n", ". ", " ")  # best place to cut first
 
 
-_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
-_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
-
-
-def _markdown_sections(text: str) -> list:
-    sections = []
-    heading = ""
-    buffer = []
-    in_fence = False
-    for line in text.splitlines():
-        if _FENCE_RE.match(line):
-            in_fence = not in_fence
-        # Lines starting with "#" inside fenced code (e.g. shell comments) are not headings.
-        if not in_fence and _HEADING_RE.match(line):
-            if buffer:
-                sections.append((heading, "\n".join(buffer)))
-                buffer = []
-            heading = line.strip()
-        buffer.append(line)
-    if buffer:
-        sections.append((heading, "\n".join(buffer)))
-    return sections
-
-
-def chunk_documents(pages: list[dict], chunk_size: int = 500, chunk_overlap: int = 50) -> list[dict]:
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-        separators=["\n\n", "\n", ". ", " "]
-    )
+def chunk_pages(pages: list[Page], source: str, size: int = 800, overlap: int = 120) -> list[Chunk]:
     chunks = []
     for page in pages:
-        content = page["content"]
-        source = str(page["metadata"].get("source", "")).lower()
-        if source.endswith((".md", ".markdown")):
-            sections = _markdown_sections(content)
-        else:
-            sections = [("", content)]
-
-        for heading, section in sections:
-            for chunk_text in splitter.split_text(section):
-                text = chunk_text.strip()
-                if not text:
-                    continue
-                # The first chunk of a section already starts with its heading line;
-                # only prepend it to the following chunks so it isn't duplicated.
-                if heading and not text.startswith(heading):
-                    text = f"{heading}\n{text}"
-                metadata = dict(page["metadata"])
-                if heading:
-                    metadata["heading"] = heading.lstrip("#").strip()
-                chunks.append({
-                    "content": text,
-                    "metadata": metadata
-                })
+        sections = [("", page.text)]
+        if extension(source) in MARKDOWN:
+            # A file with nothing but headings has no sections; index it as plain text.
+            sections = markdown_sections(page.text) or sections
+        for heading, body in sections:
+            for text in split_text(body, size, overlap):
+                chunks.append(Chunk(text, source, page.number, heading, len(chunks)))
     return chunks
+
+
+def split_text(text: str, size: int, overlap: int) -> list[str]:
+    """Cut text into pieces of at most `size` characters, preferring natural breaks."""
+    pieces = []
+    start = 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
+            end = _find_break(text, start + size // 2, end)
+        piece = text[start:end].strip()
+        if piece:
+            pieces.append(piece)
+        if end == len(text):
+            break
+        # Step back for the overlap, then forward to the start of a word. `end` is past
+        # the middle of the window and overlap is under half, so this always advances.
+        start = end - overlap
+        if start > 0 and not text[start - 1].isspace():
+            space = re.compile(r"\s").search(text, start, end)
+            start = space.end() if space else end
+    return pieces
+
+
+def _find_break(text: str, low: int, high: int) -> int:
+    for separator in _BREAKS:
+        at = text.rfind(separator, low, high)
+        if at != -1:
+            return at + len(separator)
+    return high
+
+
+def markdown_sections(text: str) -> list[tuple[str, str]]:
+    """Return (heading path, body) pairs, e.g. ("Guide > Setup", "Install ...")."""
+    sections = []
+    path: list[tuple[int, str]] = []
+    body: list[str] = []
+    fence = ""
+
+    def flush():
+        content = "\n".join(body).strip()
+        if content:
+            sections.append((" > ".join(title for _, title in path), content))
+        body.clear()
+
+    for line in text.splitlines():
+        marker = _FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence):
+                fence = ""
+        # "# comment" inside a code block is not a heading.
+        heading = None if fence or marker else _HEADING.match(line)
+        if heading:
+            flush()
+            level = len(heading[1])
+            path = [item for item in path if item[0] < level] + [(level, heading[2])]
+        else:
+            body.append(line)
+    flush()
+    return sections

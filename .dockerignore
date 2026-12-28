@@ -1,11 +1,4 @@
-venv/
-__pycache__/
-*.py[cod]
-.env
-data/raw/*.pdf
-data/raw/*.txt
-data/raw/*.md
-data/chroma_db/
-.pytest_cache/
-.git/
-*.log
+*
+!requirements.txt
+!app
+**/__pycache__
